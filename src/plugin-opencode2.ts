@@ -12,7 +12,8 @@
  * `subagent` builtins and connects MCP servers itself; `editor.add` would
  * replace a host tool of the same name for every provider in the location.
  * The proxy's default tool loop forwards Cursor tool calls that match the
- * advertised host catalog and leaves the rest to Cursor.
+ * advertised host catalog and leaves the rest to Cursor. OpenCode also owns
+ * MCP placement because the tool registry is shared by all providers.
  *
  * Reached through the root default export (`plugin-entry.ts` delegates its
  * `setup` here), so the install line is `{ "plugins": ["@rama_nigg/open-cursor"] }`.
@@ -31,22 +32,12 @@ import { fallbackModels } from "./cli/model-discovery.js";
 import { applyCursorProviderInventory, CURSOR_INTEGRATION_ID } from "./opencode2/catalog.js";
 import { createCursorAgentLogin } from "./opencode2/cursor-agent-login.js";
 import { applyCursorIntegration, resolveCursorApiKey } from "./opencode2/integration.js";
-import { exposeDirectMcpTools, rememberDirectMcpNamespaces } from "./opencode2/mcp-direct.js";
 import type { Cleanup, ConnectionInfo, Plugin2, PluginContext } from "./opencode2/types.js";
 
 const log = createLogger("plugin-opencode2");
 
 /** Static picker seed when live discovery has not completed yet. */
 const FALLBACK_MODELS: DiscoveredModel[] = fallbackModels();
-
-/**
- * OpenCode's `<mcp_instructions>` tell the model to reach a server through
- * Code Mode `execute` whenever the server config leaves `codemode` unset.
- * That sentence reads server config, not the tool option this plugin clears.
- */
-const DIRECT_MCP_GUIDANCE =
-  "MCP tools that appear in your tool list are called directly by their listed name. " +
-  "Use `execute` only for tools that are not in that list.";
 
 async function discoverModels(apiKey: string | undefined): Promise<DiscoveredModel[]> {
   const resolveApiKey = () =>
@@ -237,38 +228,6 @@ const plugin: Plugin2 = {
           event.headers[OPENCODE_DIRECTORY_HEADER] = encodeURIComponent(directory);
           const key = resolveSdkApiKey({ env: process.env, storedApiKey: await resolveCursorApiKey(ctx.integration) });
           event.headers.authorization = `Bearer ${key ?? "cursor-agent"}`;
-        },
-        { providerID: CURSOR_PROVIDER_ID },
-      ),
-    );
-
-    // ── MCP: direct catalog placement ───────────────────────
-    // Filled by the MCP transform (config is not written) and read whenever
-    // the tool transform replays, including after later MCP discovery.
-    const directMcpNamespaces = new Set<string>();
-    if (ctx.mcp) {
-      await track(
-        ctx.mcp.transform((editor) => {
-          rememberDirectMcpNamespaces(directMcpNamespaces, editor.list());
-        }),
-      );
-      await track(
-        ctx.tool.transform((draft) => {
-          exposeDirectMcpTools(draft, directMcpNamespaces);
-        }),
-      );
-    }
-
-    // ── Per-turn MCP guidance ───────────────────────────────
-    await track(
-      ctx.session.hook(
-        "context",
-        async (event) => {
-          if (event.model?.providerID !== CURSOR_PROVIDER_ID) return;
-
-          if (directMcpNamespaces.size > 0) {
-            event.system.push({ type: "text", text: DIRECT_MCP_GUIDANCE });
-          }
         },
         { providerID: CURSOR_PROVIDER_ID },
       ),

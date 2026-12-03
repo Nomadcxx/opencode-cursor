@@ -121,22 +121,21 @@ through the normal validation path. See [tool ownership](architecture/runtime-to
 
 ## MCP tools
 
-OpenCode 2.0 connects MCP servers itself (`mcp.servers` in `opencode.json`);
-the plugin's own MCP bridge is not used on 2.0. The host puts MCP tools behind
-a single Code Mode `execute` tool unless the server sets `codemode: false`, so
-Cursor could not call them by name.
+OpenCode 2.0 connects MCP servers via `mcp.servers` in `opencode.json` and
+controls which tools go into Code Mode. Leave `codemode` unset to use
+OpenCode's default placement.
 
-The plugin leaves server config alone (`codemode` also changes how OpenCode
-connects to remote servers) and moves the tools of every server that does not
-set `"codemode": true` onto the direct catalog. The tool registry is shared by
-every provider in the project; set `"codemode": true` on a server to keep it
-inside `execute`. The `opencode` namespace is never moved.
+If you want Cursor to call a server's tools by name, set `"codemode": false`
+on that server. This exposes its individual tool schemas to every provider
+in the project. For a remote server that bundles its own Code Mode and
+supports `?codemode=false`, include that query parameter in its URL to
+request individual tools from the server too.
 
 ```json
 {
   "mcp": {
     "servers": {
-      "github": { "type": "local", "command": ["github-mcp-server", "stdio"] },
+      "github": { "type": "local", "command": ["github-mcp-server", "stdio"], "codemode": false },
       "executor": { "type": "local", "command": ["my-executor"], "codemode": true }
     }
   }
@@ -201,7 +200,7 @@ If you previously used the dual-export root entry against OpenCode 2 **next**
 | No Cursor models in the picker | Run `opencode plugin list` and check that `open-cursor` shows a version. Run `cursor-agent status` to confirm the login. Filter the picker by provider **Cursor** (`time.released` is `0`). |
 | Requests hit a stale proxy port | Restart after plugin reload so `settings.baseURL` matches the live proxy. Remove conflicting `providers.cursor-acp` overlays. |
 | Only Auto / Composer models after `/connect` | Discovery reruns on credential events; restart the daemon if the host did not emit one. |
-| Cursor cannot find an MCP tool | The server sets `"codemode": true`, so its tools stay inside `execute`. Remove it to put them on the direct catalog. See [MCP tools](#mcp-tools). |
+| Cursor cannot find an MCP tool by name | Set `"codemode": false` on that server to expose its tools directly. See [MCP tools](#mcp-tools). |
 | Cursor edits files in the wrong project | The `model.request` hook sets `x-opencode-directory` per session; check the proxy log for the header and restart the daemon. |
 
 ## SDK runtime and local state

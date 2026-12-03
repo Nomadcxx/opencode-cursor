@@ -42,10 +42,8 @@ function createContext(options: { withMcp?: boolean; withSessionGet?: boolean } 
   const providerAdds: any[] = [];
   const hookOptions: Record<string, unknown> = {};
   let modelRequestHook: ((event: any) => Promise<void>) | undefined;
-  let sessionContextHook: ((event: any) => Promise<void>) | undefined;
   let providerTransform: ((editor: any) => void) | undefined;
   let mcpTransform: ((editor: any) => void) | undefined;
-  let activeConnectionCalls = 0;
   let reloadCalls = 0;
   let credential: any = { type: "key", key: "cursor-key" };
   let models: any[] = [];
@@ -72,7 +70,6 @@ function createContext(options: { withMcp?: boolean; withSessionGet?: boolean } 
       reload: async () => {},
       connection: {
         active: async () => {
-          activeConnectionCalls += 1;
           return { type: "credential", id: "cursor-connection", label: "key" };
         },
         resolve: async () => credential,
@@ -101,10 +98,6 @@ function createContext(options: { withMcp?: boolean; withSessionGet?: boolean } 
     session: {
       hook: async (name: string, callback: (event: any) => Promise<void>, opts?: unknown) => {
         hookOptions[name] = opts;
-        if (name === "context") {
-          sessionContextHook = callback;
-          return registration(() => disposed.push("session:context"));
-        }
         if (name === "model.request") {
           modelRequestHook = callback;
           return registration(() => disposed.push("session:model.request"));
@@ -141,15 +134,10 @@ function createContext(options: { withMcp?: boolean; withSessionGet?: boolean } 
     hookOptions,
     models: () => models,
     reloadCalls: () => reloadCalls,
-    activeConnectionCalls: () => activeConnectionCalls,
-    resetActiveConnectionCalls: () => {
-      activeConnectionCalls = 0;
-    },
     setCredential: (value: any) => {
       credential = value;
     },
     modelRequestHook: () => modelRequestHook,
-    sessionContextHook: () => sessionContextHook,
     mcpTransform: () => mcpTransform,
   };
 }
@@ -238,36 +226,16 @@ describe("opencode 2.0 stable adapter", () => {
     await cleanup?.();
   });
 
-  test("moves MCP tools onto the direct catalog without writing server config", async () => {
+  test("leaves MCP placement to the host's shared tool registry", async () => {
     const fixture = createContext({ withMcp: true });
     const cleanup = await opencode2.default.setup(fixture.context);
 
-    fixture.mcpTransform()!({
-      list: () => [
-        ["github", { type: "local" }],
-        ["executor", { type: "local", codemode: true }],
-      ],
-    });
-
-    const tools = [
-      { id: "github_create_pr", options: { namespace: "github", codemode: true, pinned: true } },
-      { id: "executor_run", options: { namespace: "executor", codemode: true } },
-      { id: "read", options: { codemode: false } },
-    ];
-    const updated: Record<string, any> = {};
-    for (const transform of fixture.toolTransforms) {
-      transform({
-        list: () => tools,
-        update: (id: string, update: (draft: any) => void) => {
-          const draft = { options: { ...tools.find((t) => t.id === id)!.options } };
-          update(draft);
-          updated[id] = draft.options;
-        },
-      });
+    try {
+      expect(fixture.toolTransforms).toHaveLength(0);
+      expect(fixture.mcpTransform()).toBeUndefined();
+    } finally {
+      await cleanup?.();
     }
-
-    expect(updated).toEqual({ github_create_pr: { namespace: "github", codemode: false } });
-    await cleanup?.();
   });
 
   test("model.request sends the session workspace directory to the proxy", async () => {
@@ -323,53 +291,6 @@ describe("opencode 2.0 stable adapter", () => {
     }
   });
 
-  test("context hooks leave the shared credential cache untouched", async () => {
-    const fixture = createContext();
-    const cleanup = await opencode2.default.setup(fixture.context);
-    expect(fixture.hookOptions.context).toEqual({ providerID: "cursor-acp" });
-    fixture.resetActiveConnectionCalls();
-
-    await fixture.sessionContextHook()!({
-      model: { providerID: "ollama" },
-      system: [],
-      tools: {},
-    });
-    expect(fixture.activeConnectionCalls()).toBe(0);
-
-    expect(pluginModule.getStoredApiKey).toBeTypeOf("function");
-    const system: any[] = [];
-    await fixture.sessionContextHook()!({
-      model: { providerID: "cursor-acp" },
-      system,
-      tools: {},
-    });
-    expect(pluginModule.getStoredApiKey!()).toBeUndefined();
-    // No MCP domain → no direct-MCP guidance and no local tool advertisement.
-    expect(system).toEqual([]);
-
-    fixture.setCredential(undefined);
-    await fixture.sessionContextHook()!({
-      model: { providerID: "cursor-acp" },
-      system: [],
-      tools: {},
-    });
-    expect(pluginModule.getStoredApiKey!()).toBeUndefined();
-    await cleanup?.();
-  });
-
-  test("adds direct-MCP guidance when MCP servers are placed on the direct catalog", async () => {
-    const fixture = createContext({ withMcp: true });
-    const cleanup = await opencode2.default.setup(fixture.context);
-    fixture.mcpTransform()!({ list: () => [["github", { type: "local" }]] });
-
-    const system: any[] = [];
-    await fixture.sessionContextHook()!({ model: { providerID: "cursor-acp" }, system, tools: {} });
-
-    expect(system).toHaveLength(1);
-    expect(system[0].text).toContain("called directly");
-    await cleanup?.();
-  });
-
   test("cleanup disposes OpenCode 2.0 registrations", async () => {
     const fixture = createContext({ withMcp: true });
     const cleanup = await opencode2.default.setup(fixture.context);
@@ -378,11 +299,8 @@ describe("opencode 2.0 stable adapter", () => {
     await cleanup!();
     expect(fixture.disposed.sort()).toEqual([
       "integration",
-      "mcp",
       "provider",
-      "session:context",
       "session:model.request",
-      "tool",
     ]);
   });
 });
