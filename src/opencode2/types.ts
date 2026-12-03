@@ -144,62 +144,6 @@ export type IntegrationDomain = {
   };
 };
 
-export type ToolOptions = {
-  readonly namespace?: string;
-  readonly permission?: string;
-  readonly codemode?: boolean;
-  readonly pinned?: boolean;
-};
-
-export type ToolExecutionContext = {
-  readonly sessionID: string;
-  readonly agent: string;
-  readonly messageID: string;
-  readonly id: string;
-  readonly progress: (update: Record<string, unknown>) => Promise<void>;
-};
-
-export type ToolDefinition = {
-  readonly name: string;
-  readonly description: string;
-  readonly input: unknown;
-  readonly output?: unknown;
-  readonly options?: ToolOptions;
-  readonly execute: (input: any, context: ToolExecutionContext) => Promise<any>;
-};
-
-export type ToolDraft = {
-  add(tool: ToolDefinition): void;
-  get?(id: string): (ToolDefinition & { readonly id?: string }) | undefined;
-  list?(): readonly (ToolDefinition & { readonly id: string })[];
-  update?(
-    id: string,
-    update: (tool: {
-      options?: {
-        namespace?: string;
-        permission?: string;
-        codemode?: boolean;
-        pinned?: boolean;
-      };
-    }) => void,
-  ): void;
-};
-
-export type ToolDomain = {
-  readonly transform: Transform<ToolDraft>;
-  readonly reload: () => Promise<void>;
-};
-
-export type SessionContext = {
-  readonly sessionID: string;
-  readonly agent: string;
-  readonly model: { providerID: string; id: string; variant?: string };
-  system: Array<any>;
-  messages: Array<any>;
-  tools: Record<string, { description: string; input: unknown }>;
-  options?: Record<string, unknown>;
-};
-
 /**
  * Fires once per model call before the request is built. `headers` reach the
  * AI SDK call options, so they are sent to the local proxy.
@@ -214,7 +158,6 @@ export type SessionModelRequest = {
 };
 
 export type SessionHooks = {
-  readonly context: SessionContext;
   readonly "model.request": SessionModelRequest;
 };
 
@@ -225,25 +168,6 @@ export type SessionDomain = {
     readonly directory?: string;
     readonly location?: { readonly directory?: string };
   }>;
-};
-
-// ── MCP ──
-
-/**
- * MCP server config fields this plugin reads. `codemode` is observed, not
- * written: writing it also changes the remote raw-tool URL. The host
- * `MCPEditor` is a superset.
- */
-export type McpServerConfig = {
-  readonly codemode?: boolean;
-};
-
-export type McpEditor = {
-  list(): readonly (readonly [string, McpServerConfig])[];
-};
-
-export type McpDomain = {
-  readonly transform: Transform<McpEditor>;
 };
 
 // ── Events ──
@@ -261,9 +185,7 @@ export type PluginContext = {
   readonly integration: IntegrationDomain;
   readonly provider: ProviderDomain;
   readonly session: SessionDomain;
-  readonly tool: ToolDomain;
   readonly location?: PluginLocation;
-  readonly mcp?: McpDomain;
   readonly event?: EventDomain;
 };
 
