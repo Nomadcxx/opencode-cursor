@@ -2526,7 +2526,9 @@ async function startCursorProxyServer(workspaceDirectory: string, toolRouter: To
                 if (!result.terminate.silent) {
                   emitTerminalAssistantErrorAndTerminate(result.terminate.message);
                 } else {
+                  writeSse(formatSseDone());
                   streamTerminated = true;
+                  res.end();
                   try { killCursorAgentTree(child); } catch { /* ignore */ }
                 }
                 break;

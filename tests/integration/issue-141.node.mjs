@@ -111,6 +111,54 @@ test("private proxy bypasses the legacy port and uses request credentials and wo
   `, { CURSOR_ACP_SDK_RUNNER_PATH: runner, CURSOR_ACP_REUSE_EXISTING_PROXY: "true", CURSOR_ACP_HOME_DIR: dir });
 });
 
+test("repeated successful reads silently terminate the Node streaming response", () => {
+  const runner = join(dir, "repeated-read-runner.mjs");
+  writeFileSync(runner, `
+    import { createInterface } from 'node:readline';
+    for await (const line of createInterface({input:process.stdin})) {
+      const request=JSON.parse(line);
+      console.log(JSON.stringify({id:request.id,event:{type:'tool_call',call_id:'next',
+        tool_call:{readToolCall:{args:{path:'foo.txt'}}}}}));
+      console.log(JSON.stringify({id:request.id,done:true,exitCode:0}));
+    }
+  `);
+  run(`
+    import assert from 'node:assert/strict';
+    import { readFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    const {ensureCursorProxyServer}=await import(${JSON.stringify(pluginURL)});
+    const url=await ensureCursorProxyServer(process.cwd(),undefined,{private:true});
+    const token=readFileSync(join(process.env.CURSOR_ACP_HOME_DIR,'.opencode-cursor','proxy-token'),'utf8').trim();
+    const messages=[{role:'user',content:'Read foo.txt'}];
+    for(let i=0;i<5;i++){
+      const id='previous-'+i;
+      messages.push({role:'assistant',tool_calls:[{id,type:'function',function:{name:'read',arguments:'{"path":"foo.txt"}'}}]});
+      messages.push({role:'tool',tool_call_id:id,content:'file read successfully'});
+    }
+    const tools=[{type:'function',function:{name:'read',parameters:{type:'object',properties:{path:{type:'string'}},required:['path']}}}];
+    const response=await fetch(url+'/chat/completions',{
+      method:'POST',
+      headers:{'content-type':'application/json','x-opencode-directory':encodeURIComponent(process.cwd()),
+        'x-open-cursor-token':token,authorization:'Bearer test-key'},
+      body:JSON.stringify({model:'auto',messages,tools,stream:true}),
+      signal:AbortSignal.timeout(3000),
+    });
+    assert.equal(response.status,200);
+    const body=await response.text();
+    const lines=body.split('\\n').filter(line=>line.startsWith('data: ')).map(line=>line.slice(6));
+    const chunks=lines.filter(line=>line!=='[DONE]').map(line=>JSON.parse(line));
+    assert.equal(chunks.map(chunk=>chunk.choices?.[0]?.delta?.content??'').join(''),'');
+    assert.ok(chunks.every(chunk=>!chunk.choices?.[0]?.delta?.tool_calls?.length));
+    assert.equal(lines.at(-1),'[DONE]');
+    process.exit(0);
+  `, {
+    CURSOR_ACP_SDK_RUNNER_PATH: runner,
+    CURSOR_ACP_BACKEND: "sdk",
+    CURSOR_ACP_HOME_DIR: dir,
+    CURSOR_ACP_TOOL_LOOP_MAX_REPEAT: "1",
+  });
+});
+
 test("SDK done waits for agent cleanup before idle retirement", () => {
   const runnerURL=pathToFileURL(join(sourceRoot,"scripts/sdk-runner.mjs")).href;
   const result=run(`
