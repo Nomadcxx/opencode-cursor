@@ -2523,12 +2523,9 @@ async function startCursorProxyServer(workspaceDirectory: string, toolRouter: To
                 },
               });
               if (result.terminate) {
-                if (!result.terminate.silent) {
-                  emitTerminalAssistantErrorAndTerminate(result.terminate.message);
-                } else {
-                  streamTerminated = true;
-                  try { killCursorAgentTree(child); } catch { /* ignore */ }
-                }
+                // A silent stop (repeated successful calls) still has to finish
+                // the response, or OpenCode waits on the open stream forever.
+                emitTerminalAssistantErrorAndTerminate(result.terminate.silent ? "" : result.terminate.message);
                 break;
               }
               if (result.intercepted) break;

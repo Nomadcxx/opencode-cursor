@@ -503,11 +503,12 @@ function parseJsonChunks(dataLines: string[]): StreamChunk[] {
 // Filled from the plugin's chat.headers hook; carries the proxy token.
 let proxyHeaders: Record<string, string> = {};
 
-async function requestCompletion(baseURL: string, body: any): Promise<Response> {
+async function requestCompletion(baseURL: string, body: any, signal?: AbortSignal): Promise<Response> {
   const response = await fetch(`${baseURL}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...proxyHeaders },
     body: JSON.stringify(body),
+    signal,
   });
   expect(response.status).toBe(200);
   return response;
@@ -691,6 +692,36 @@ describe("OpenCode-owned tool loop integration", () => {
       .filter((value): value is string => typeof value === "string");
     expect(allContent).not.toContain("should not appear");
     expect(dataLines[dataLines.length - 1]).toBe("[DONE]");
+  });
+
+  it("ends the stream with a stop when successful reads repeat", async () => {
+    process.env.MOCK_CURSOR_SCENARIO = "tool-read-then-text";
+    process.env.MOCK_CURSOR_PROMPT_FILE = "";
+    const messages: any[] = [{ role: "user", content: "Read foo.txt" }];
+    // The test limit is one, with a fivefold allowance for exploration tools.
+    for (let i = 0; i < 5; i++) {
+      const id = `previous-${i}`;
+      messages.push({
+        role: "assistant",
+        tool_calls: [{ id, type: "function", function: { name: "read", arguments: '{"path":"foo.txt"}' } }],
+      });
+      messages.push({ role: "tool", tool_call_id: id, content: "file read successfully" });
+    }
+
+    const response = await requestCompletion(baseURL, {
+      model: "auto",
+      stream: true,
+      tools: [READ_TOOL],
+      messages,
+    }, AbortSignal.timeout(3000));
+    const dataLines = parseSseData(await response.text());
+    const chunks = parseJsonChunks(dataLines);
+
+    const text = chunks.map((chunk) => chunk.choices?.[0]?.delta?.content ?? "").join("");
+    expect(text).toBe("");
+    expect(chunks.some((chunk) => chunk.choices?.[0]?.delta?.tool_calls?.length)).toBe(false);
+    expect(chunks.map((chunk) => chunk.choices?.[0]?.finish_reason).filter(Boolean)).toEqual(["stop"]);
+    expect(dataLines.at(-1)).toBe("[DONE]");
   });
 
   it("writes request timing phases for streaming requests", async () => {
