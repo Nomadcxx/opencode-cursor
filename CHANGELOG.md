@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-18
+
 ### Security
 
 - **Proxy token:** the local proxy refuses any request without a per-user token, so other local accounts and web pages can no longer send prompts through it. The token is created in `~/.opencode-cursor/proxy-token` (mode 0600) and OpenCode sends it as `x-open-cursor-token` from the plugin's `chat.headers` hook on 1.x and its `model.request` hook on 2.x. Requests with an `Origin` header are refused. A second OpenCode process checking whether it can reuse the proxy on port 32124 sends a one-time challenge instead of the token, so a process squatting that port never sees it.
