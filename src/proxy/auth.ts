@@ -146,7 +146,8 @@ export function authorizeProxyRequest(
   }
   const supplied = headerValue(headers.token);
   if (!supplied) {
-    return { ok: false, status: 401, error: "Missing proxy token" };
+    // OpenCode sends the token from the chat.headers hook, added in 1.1.31.
+    return { ok: false, status: 401, error: "Missing proxy token. open-cursor needs OpenCode 1.1.31 or newer." };
   }
   if (!sameSecret(supplied, expectedToken)) {
     return { ok: false, status: 401, error: "Invalid proxy token" };

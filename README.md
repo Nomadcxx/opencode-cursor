@@ -71,6 +71,10 @@ The installer adds the plugin and a `cursor-acp` provider block to your
 OpenCode config, backing up the existing file first. Upgrade with
 `npm update -g @rama_nigg/open-cursor`.
 
+open-cursor needs OpenCode 1.1.31 or newer. Older 1.x builds do not send
+the token the local proxy requires, and every request fails with
+`Missing proxy token`.
+
 </details>
 
 ### 3. Check it works
