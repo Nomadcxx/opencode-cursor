@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Proxy token:** the local proxy refuses any request without a per-user token, so other local accounts and web pages can no longer send prompts through it. The token is created in `~/.opencode-cursor/proxy-token` (mode 0600) and OpenCode sends it as `x-open-cursor-token` from the plugin's `chat.headers` hook on 1.x and its `model.request` hook on 2.x. Requests with an `Origin` header are refused. A second OpenCode process checking whether it can reuse the proxy on port 32124 sends a one-time challenge instead of the token, so a process squatting that port never sees it.
+- **Plugin log:** `~/.opencode-cursor/plugin.log` and its rotated copy are owner-only (0600), including files earlier versions created. Log lines redact bearer tokens, API keys, JWTs, the proxy token and other credentials, and debug logs record message lengths instead of prompt previews.
+- **Dependencies:** the bundled `cross-spawn` moves to 7.1.2, past three Windows command and argument injection advisories (open-cursor sends prompts on stdin, not as arguments). `@modelcontextprotocol/sdk` requires 1.32 or newer, and the runtime lockfile is refreshed for npm advisories.
+
+### Changed
+
+- **OpenCode 1.1.31 or newer:** older 1.x builds have no `chat.headers` hook, so every request fails with `Missing proxy token`. After upgrading, restart every OpenCode window: 1.x sends all windows to port 32124, and a window still running the previous version gets the same error from the new proxy.
+- **MCP tools on OpenCode 2 (#170):** the plugin no longer moves MCP tools out of Code Mode. OpenCode shares one tool registry across every provider in a project, so the move also exposed each server's full tool schemas to non-Cursor providers. A server's tools now stay behind Code Mode's `execute` unless the server sets `"codemode": false`; set it on servers whose tools Cursor should call by name.
+
+### Fixed
+
+- **Turns that never finished:** when the tool-loop guard stopped a run of repeated successful tool calls, the proxy ended `cursor-agent` but left the response open, and OpenCode waited on it indefinitely. The stream now ends with a `stop` finish. Thanks @aguthadeus for tracking it down (#181).
+
+### Documentation
+
+- The README covers the OpenCode 2-aware `install` and `status` commands (#160) and the OpenCode 1.1.31 minimum.
+
 ## [2.5.19] - 2026-11-11
 
 ### Fixed
