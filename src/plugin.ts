@@ -2196,6 +2196,13 @@ async function startCursorProxyServer(workspaceDirectory: string, toolRouter: To
         images,
       });
       reqPerf.mark("child-created");
+      // OpenCode aborts the request when the user stops a turn; stop the
+      // cursor-agent run with it instead of letting it finish unattended.
+      res.on("close", () => {
+        if (!res.writableFinished) {
+          killCursorAgentTree(child);
+        }
+      });
 
       if (!stream) {
         const stdoutChunks: Buffer[] = [];
